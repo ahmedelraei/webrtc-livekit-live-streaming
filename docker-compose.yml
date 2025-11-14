@@ -1,0 +1,149 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: livekit-postgres
+    environment:
+      POSTGRES_DB: livekit_db
+      POSTGRES_USER: livekit_user
+      POSTGRES_PASSWORD: livekit_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - livekit-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U livekit_user -d livekit_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: livekit-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - livekit-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # LiveKit Server Pod 1
+  livekit-server-1:
+    image: livekit/livekit-server:latest
+    container_name: livekit-pod-1
+    command: --config /etc/livekit.yaml
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50099:50000-50099/udp"
+    volumes:
+      - ./backend/config/livekit-pod-1.yaml:/etc/livekit.yaml
+    networks:
+      - livekit-network
+    environment:
+      - LIVEKIT_REDIS_HOST=redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # LiveKit Server Pod 2
+  livekit-server-2:
+    image: livekit/livekit-server:latest
+    container_name: livekit-pod-2
+    command: --config /etc/livekit.yaml
+    ports:
+      - "7890:7880"
+      - "7891:7881"
+      - "50100-50199:50000-50099/udp"
+    volumes:
+      - ./backend/config/livekit-pod-2.yaml:/etc/livekit.yaml
+    networks:
+      - livekit-network
+    environment:
+      - LIVEKIT_REDIS_HOST=redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # LiveKit Server Pod 3
+  livekit-server-3:
+    image: livekit/livekit-server:latest
+    container_name: livekit-pod-3
+    command: --config /etc/livekit.yaml
+    ports:
+      - "7900:7880"
+      - "7901:7881"
+      - "50200-50299:50000-50099/udp"
+    volumes:
+      - ./backend/config/livekit-pod-3.yaml:/etc/livekit.yaml
+    networks:
+      - livekit-network
+    environment:
+      - LIVEKIT_REDIS_HOST=redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # FastAPI Backend
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: livekit-backend
+    ports:
+      - "3001:3001"
+    environment:
+      - DATABASE_URL=postgresql://livekit_user:livekit_password@postgres:5432/livekit_db
+      - REDIS_URL=redis://redis:6379
+      - LIVEKIT_API_KEY=APIZkrTKsLnHJMp
+      - LIVEKIT_API_SECRET=wHqPfTVVvQKLWZxCqM8T9M5jHp7Kv3qPPH6yJFHrKJYQ3z8CdNwXyH2V4pLm8R7K
+    volumes:
+      - ./backend:/app
+    networks:
+      - livekit-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      livekit-server-1:
+        condition: service_started
+      livekit-server-2:
+        condition: service_started
+      livekit-server-3:
+        condition: service_started
+    command: uvicorn app.main:app --host 0.0.0.0 --port 3001 --reload
+
+  # React Frontend
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: livekit-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:3001
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - livekit-network
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  livekit-network:
+    driver: bridge

@@ -1,0 +1,19 @@
+port: 7880
+rtc:
+  port_range_start: 50000
+  port_range_end: 50099
+  use_external_ip: false
+  
+redis:
+  address: redis:6379
+
+keys:
+  APIZkrTKsLnHJMp: wHqPfTVVvQKLWZxCqM8T9M5jHp7Kv3qPPH6yJFHrKJYQ3z8CdNwXyH2V4pLm8R7K
+
+room:
+  auto_create: true
+  empty_timeout: 300
+  
+logging:
+  level: info
+
